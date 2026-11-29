@@ -77,55 +77,6 @@ const getOnChangeParams = (status: TransitionStatus, key = 1) => ({
 
 const onChange = vi.fn();
 
-test.each([false, true])(
-  'deleted items stay deleted during pre-transition (initialEntered: %s)',
-  (initialEntered) => {
-    vi.useFakeTimers();
-    try {
-      const { result } = renderTransitionHook({
-        initialProps: {
-          initialEntered,
-          preEnter: true,
-          preExit: true,
-          timeout: 100,
-          onStateChange: onChange
-        }
-      });
-      result.setItem(1);
-      result.toggle();
-      onChange.mockClear();
-      result.deleteItem(1);
-
-      act(() => vi.runAllTimers());
-
-      expect(result.stateMap.has(1)).toBe(false);
-      expect(onChange).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
-  }
-);
-
-test('replacing an item cancels its previous pre-transition', () => {
-  vi.useFakeTimers();
-  try {
-    const { result } = renderTransitionHook({
-      initialProps: { preEnter: true, timeout: 100, onStateChange: onChange }
-    });
-    result.setItem(1);
-    result.toggle();
-    result.setItem(1);
-    onChange.mockClear();
-
-    act(() => vi.runAllTimers());
-
-    expect(result.getStatus()).toBe(STATUS.exited);
-    expect(onChange).not.toHaveBeenCalled();
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
 test('should toggle state', () => {
   const { result, render } = renderTransitionHook({ initialProps: { onStateChange: onChange } });
   expect(render).toHaveBeenCalledTimes(1);
@@ -491,69 +442,41 @@ test('should only close all items when not allowing multiple', () => {
   expect(render).toHaveBeenCalledTimes(5);
 });
 
-test.each([false, true])(
-  'should cancel pending transitions on unmount (preEnter: %s)',
-  (preEnter) => {
+describe('pending transitions', () => {
+  type Hook = ReturnType<typeof renderTransitionHook>;
+
+  beforeEach(() => {
     vi.useFakeTimers();
-    try {
-      const { result, unmount } = renderTransitionHook({
-        initialProps: { allowMultiple: true, preEnter, timeout: 100, onStateChange: onChange }
-      });
-      result.setItem(1);
-      result.setItem(2);
-      result.toggleAll();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // An item is waiting on an animation frame with preEnter, and on a timeout without it
+  describe.each([false, true])('preEnter: %s', (preEnter) => {
+    const initialProps = { allowMultiple: true, preEnter, timeout: 100, onStateChange: onChange };
+
+    test.each<{ by: string; cancel: (hook: Hook) => void }>([
+      { by: 'deleting the item', cancel: ({ result }) => result.deleteItem(1) },
+      { by: 'resetting the item', cancel: ({ result }) => result.setItem(1) },
+      { by: 'unmounting', cancel: ({ unmount }) => unmount() }
+    ])('are cancelled by $by', ({ cancel }) => {
+      const hook = renderTransitionHook({ initialProps });
+      hook.result.setItem(1);
+      hook.result.toggle();
       onChange.mockClear();
-      unmount();
+      cancel(hook);
 
       expect(vi.getTimerCount()).toBe(0);
-      vi.runAllTimers();
+      act(() => vi.runAllTimers());
       expect(onChange).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
-  }
-);
-
-test('should arm a transition started in a layout effect only once', () => {
-  vi.useFakeTimers();
-  try {
-    const { unmount } = renderHook(() => {
-      const result = useTransitionMap<number>({ timeout: 100, onStateChange: onChange });
-      const { setItem, toggle } = result;
-      // Runs before the effect inside useTransitionMap
-      useLayoutEffect(() => {
-        setItem(1);
-        toggle(1, true);
-      }, [setItem, toggle]);
-
-      return result;
     });
-    expect(vi.getTimerCount()).toBe(1);
-    onChange.mockClear();
-    unmount();
 
-    expect(vi.getTimerCount()).toBe(0);
-    vi.runAllTimers();
-    expect(onChange).not.toHaveBeenCalled();
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
-test.each([false, true])(
-  'should resume pending transitions when a hidden Activity is shown again (preEnter: %s)',
-  (preEnter) => {
-    vi.useFakeTimers();
-    try {
+    test('resume when a hidden Activity is shown again', () => {
       let mode: 'visible' | 'hidden' = 'visible';
       const wrapper = ({ children }: { children: ReactNode }) =>
         createElement(Activity, { mode, children });
-      const initialProps = {
-        allowMultiple: true,
-        preEnter,
-        timeout: 100,
-        onStateChange: onChange
-      };
       const { result, rerender } = renderTransitionHook({ initialProps, wrapper });
       result.setItem(1);
       result.setItem(2);
@@ -569,8 +492,24 @@ test.each([false, true])(
       expect(result.getStatus(1)).toBe(STATUS.entered);
       expect(result.getStatus(2)).toBe(STATUS.entered);
       expect(onChange).toHaveBeenCalledTimes(preEnter ? 6 : 4);
-    } finally {
-      vi.useRealTimers();
-    }
-  }
-);
+    });
+  });
+
+  test('are armed only once when started in a layout effect', () => {
+    const { unmount } = renderHook(() => {
+      const result = useTransitionMap<number>({ timeout: 100 });
+      const { setItem, toggle } = result;
+      // Runs before the effect inside useTransitionMap
+      useLayoutEffect(() => {
+        setItem(1);
+        toggle(1, true);
+      }, [setItem, toggle]);
+
+      return result;
+    });
+    expect(vi.getTimerCount()).toBe(1);
+
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

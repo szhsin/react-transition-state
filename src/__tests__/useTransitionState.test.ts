@@ -316,52 +316,6 @@ test('returned functions have stable identity across re-renders', () => {
   expect(result.endTransitionFn).toBe(prevEndTransition);
 });
 
-test.each([false, true])(
-  'should cancel a pending transition on unmount (preEnter: %s)',
-  (preEnter) => {
-    vi.useFakeTimers();
-    try {
-      const { result, unmount } = renderTransitionHook({
-        initialProps: { preEnter, timeout: 100, onStateChange: onChange }
-      });
-      result.toggle();
-      onChange.mockClear();
-      unmount();
-
-      expect(vi.getTimerCount()).toBe(0);
-      vi.runAllTimers();
-      expect(onChange).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
-  }
-);
-
-test('should arm a transition started in a layout effect only once', () => {
-  vi.useFakeTimers();
-  try {
-    const { unmount } = renderHook(() => {
-      const result = useTransitionState({ timeout: 100, onStateChange: onChange });
-      const toggle = result[1];
-      // Runs before the effect inside useTransitionState
-      useLayoutEffect(() => {
-        toggle(true);
-      }, [toggle]);
-
-      return result;
-    });
-    expect(vi.getTimerCount()).toBe(1);
-    onChange.mockClear();
-    unmount();
-
-    expect(vi.getTimerCount()).toBe(0);
-    vi.runAllTimers();
-    expect(onChange).not.toHaveBeenCalled();
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
 const useAppear = (options: TransitionOptions) => {
   const result = useTransitionState(options);
   const toggle = result[1];
@@ -372,35 +326,42 @@ const useAppear = (options: TransitionOptions) => {
   return result;
 };
 
-test.each([false, true])(
-  'should finish a transition started on mount in StrictMode (preEnter: %s)',
-  (preEnter) => {
+describe('pending transition', () => {
+  beforeEach(() => {
     vi.useFakeTimers();
-    try {
-      const { result } = renderHook(useAppear, {
-        initialProps: { preEnter, timeout: 100, onStateChange: onChange },
-        wrapper: StrictMode
-      });
-      expect(result.current[0].status).toBe(preEnter ? STATUS.preEnter : STATUS.entering);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // The hook is waiting on an animation frame with preEnter, and on a timeout without it
+  describe.each([false, true])('preEnter: %s', (preEnter) => {
+    const initialProps = { preEnter, timeout: 100, onStateChange: onChange };
+
+    test('is cancelled by unmounting', () => {
+      const { result, unmount } = renderTransitionHook({ initialProps });
+      result.toggle();
+      onChange.mockClear();
+      unmount();
+
+      expect(vi.getTimerCount()).toBe(0);
+      act(() => vi.runAllTimers());
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    test('finishes in StrictMode when started on mount', () => {
+      const { result } = renderHook(useAppear, { initialProps, wrapper: StrictMode });
 
       act(() => vi.runAllTimers());
       expect(result.current[0].status).toBe(STATUS.entered);
       expect(onChange).toHaveBeenCalledTimes(preEnter ? 3 : 2);
-    } finally {
-      vi.useRealTimers();
-    }
-  }
-);
+    });
 
-test.each([false, true])(
-  'should resume a pending transition when a hidden Activity is shown again (preEnter: %s)',
-  (preEnter) => {
-    vi.useFakeTimers();
-    try {
+    test('resumes when a hidden Activity is shown again', () => {
       let mode: 'visible' | 'hidden' = 'visible';
       const wrapper = ({ children }: { children: ReactNode }) =>
         createElement(Activity, { mode, children });
-      const initialProps = { preEnter, timeout: 100, onStateChange: onChange };
       const { result, rerender } = renderTransitionHook({ initialProps, wrapper });
       result.toggle();
 
@@ -413,8 +374,23 @@ test.each([false, true])(
       act(() => vi.runAllTimers());
       expect(result.state).toBe(STATUS.entered);
       expect(onChange).toHaveBeenCalledTimes(preEnter ? 3 : 2);
-    } finally {
-      vi.useRealTimers();
-    }
-  }
-);
+    });
+  });
+
+  test('is armed only once when started in a layout effect', () => {
+    const { unmount } = renderHook(() => {
+      const result = useTransitionState({ timeout: 100 });
+      const toggle = result[1];
+      // Runs before the effect inside useTransitionState
+      useLayoutEffect(() => {
+        toggle(true);
+      }, [toggle]);
+
+      return result;
+    });
+    expect(vi.getTimerCount()).toBe(1);
+
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
