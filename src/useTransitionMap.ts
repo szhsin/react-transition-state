@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import type { TransitionMapOptions, TransitionItemOptions, TransitionMapResult } from './types';
 import type { Status, State, TransitionMapRef, Config } from './internal';
 import {
@@ -12,6 +12,7 @@ import {
   getEndStatus,
   getTimeout,
   nextTick,
+  cancel,
   type SetTimeout
 } from './internal';
 
@@ -23,10 +24,7 @@ const updateState = <TKey>(
   config?: Config,
   onChange?: TransitionMapOptions<TKey>['onStateChange']
 ) => {
-  if (config) {
-    clearTimeout(config.t);
-    cancelAnimationFrame(config.r);
-  }
+  if (config) cancel(config);
   const state = getState(status);
   const stateMap = new Map(ref.m);
   stateMap.set(key, state);
@@ -51,6 +49,17 @@ const useTransitionMap = <TKey>({
   const [ref] = useState<TransitionMapRef<TKey>>({ m: stateMap, c: new Map() });
   const [enterTimeout, exitTimeout] = getTimeout(timeout);
 
+  useEffect(() => {
+    // Cleanup also runs without a real unmount (StrictMode, Activity), so setup re-arms
+    // what each item's current status is waiting on. It cancels first because toggle may
+    // have already armed it before this effect ran.
+    ref.c.forEach((config, key) => {
+      cancel(config);
+      config.a?.(ref.m.get(key)!.$);
+    });
+    return () => ref.c.forEach(cancel);
+  }, [ref]);
+
   const setItem = useCallback(
     (key: TKey, options?: TransitionItemOptions) => {
       const { initialEntered: _initialEntered = initialEntered } = options || {};
@@ -65,9 +74,7 @@ const useTransitionMap = <TKey>({
     (key: TKey) => {
       const newStateMap = new Map(ref.m);
       if (newStateMap.delete(key)) {
-        const config = ref.c.get(key)!;
-        clearTimeout(config.t);
-        cancelAnimationFrame(config.r);
+        cancel(ref.c.get(key)!);
         setStateMap(newStateMap);
         ref.m = newStateMap;
         ref.c.delete(key);
@@ -108,9 +115,7 @@ const useTransitionMap = <TKey>({
 
       const config = ref.c.get(key)!;
 
-      const transitState = (status: Status) => {
-        updateState(key, status, setStateMap, ref, config, onChange);
-
+      const arm = (status: Status) => {
         switch (status) {
           case ENTERING:
             if (enterTimeout! >= 0)
@@ -127,6 +132,11 @@ const useTransitionMap = <TKey>({
             nextTick(() => transitState((status + 1) as Status), config);
             break;
         }
+      };
+
+      const transitState = (status: Status) => {
+        updateState(key, status, setStateMap, ref, config, onChange);
+        (config.a = arm)(status);
       };
 
       const enterStage = state.isEnter;

@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import type { TransitionOptions, TransitionResult } from './types';
 import type { Status, State, TransitionStateRef } from './internal';
 import {
@@ -12,6 +12,7 @@ import {
   getEndStatus,
   getTimeout,
   nextTick,
+  cancel,
   type SetTimeout
 } from './internal';
 
@@ -21,8 +22,7 @@ const updateState = (
   ref: TransitionStateRef,
   onChange: TransitionOptions['onStateChange']
 ) => {
-  clearTimeout(ref.t);
-  cancelAnimationFrame(ref.r);
+  cancel(ref);
   const state = getState(status);
   setState(state);
   ref.s = state;
@@ -46,6 +46,15 @@ export const useTransitionState = ({
   const [ref] = useState<TransitionStateRef>({ s: state, r: 0 });
   const [enterTimeout, exitTimeout] = getTimeout(timeout);
 
+  useEffect(() => {
+    // Cleanup also runs without a real unmount (StrictMode, Activity), so setup re-arms
+    // what the current status is waiting on. It cancels first because toggle may have
+    // already armed it before this effect ran.
+    cancel(ref);
+    ref.a?.(ref.s.$);
+    return () => cancel(ref);
+  }, [ref]);
+
   const endTransition = useCallback(() => {
     const status = getEndStatus(ref.s.$, unmountOnExit);
     if (status) updateState(status, setState, ref, onChange);
@@ -53,9 +62,7 @@ export const useTransitionState = ({
 
   const toggle = useCallback(
     (toEnter?: boolean) => {
-      const transitState = (status: Status) => {
-        updateState(status, setState, ref, onChange);
-
+      const arm = (status: Status) => {
         switch (status) {
           case ENTERING:
             if (enterTimeout! >= 0) ref.t = (setTimeout as SetTimeout)(endTransition, enterTimeout);
@@ -70,6 +77,11 @@ export const useTransitionState = ({
             nextTick(() => transitState((status + 1) as Status), ref);
             break;
         }
+      };
+
+      const transitState = (status: Status) => {
+        updateState(status, setState, ref, onChange);
+        (ref.a = arm)(status);
       };
 
       const enterStage = ref.s.isEnter;

@@ -29,6 +29,8 @@ export interface Config {
     t?: number;
     /** @internal requestAnimationFrame Id */
     r: number;
+    /** @internal arm the timeout or animation frame that a status is waiting on */
+    a?: (status: Status) => void;
 }
 export interface TransitionStateRef extends Config {
     /** @internal the latest state */
@@ -46,4 +48,5 @@ export declare const getState: (status: Status) => State;
 export declare const startOrEnd: (unmounted: boolean | undefined) => 5 | 6;
 export declare const getEndStatus: (status: Status, unmountOnExit: boolean | undefined) => 2 | 5 | 6 | undefined;
 export declare const getTimeout: (timeout: TransitionOptions["timeout"]) => (number | undefined)[];
+export declare const cancel: (config: Config) => void;
 export declare const nextTick: (callback: () => void, config: Config) => void;

@@ -1,9 +1,8 @@
-import { getEndStatus, getState, getTimeout, nextTick, startOrEnd } from "./internal.mjs";
-import { useCallback, useState } from "react";
+import { cancel, getEndStatus, getState, getTimeout, nextTick, startOrEnd } from "./internal.mjs";
+import { useCallback, useEffect, useState } from "react";
 // src/useTransitionState.ts
 const updateState = (status, setState, ref, onChange) => {
-	clearTimeout(ref.t);
-	cancelAnimationFrame(ref.r);
+	cancel(ref);
 	const state = getState(status);
 	setState(state);
 	ref.s = state;
@@ -16,6 +15,11 @@ const useTransitionState = ({ enter = true, exit = true, preEnter, preExit, time
 		r: 0
 	});
 	const [enterTimeout, exitTimeout] = getTimeout(timeout);
+	useEffect(() => {
+		cancel(ref);
+		ref.a?.(ref.s.$);
+		return () => cancel(ref);
+	}, [ref]);
 	const endTransition = useCallback(() => {
 		const status = getEndStatus(ref.s.$, unmountOnExit);
 		if (status) updateState(status, setState, ref, onChange);
@@ -27,8 +31,7 @@ const useTransitionState = ({ enter = true, exit = true, preEnter, preExit, time
 	return [
 		state,
 		useCallback((toEnter) => {
-			const transitState = (status) => {
-				updateState(status, setState, ref, onChange);
+			const arm = (status) => {
 				switch (status) {
 					case 1:
 						if (enterTimeout >= 0) ref.t = setTimeout(endTransition, enterTimeout);
@@ -39,6 +42,10 @@ const useTransitionState = ({ enter = true, exit = true, preEnter, preExit, time
 					case 0:
 					case 3: nextTick(() => transitState(status + 1), ref);
 				}
+			};
+			const transitState = (status) => {
+				updateState(status, setState, ref, onChange);
+				(ref.a = arm)(status);
 			};
 			const enterStage = ref.s.isEnter;
 			if (typeof toEnter !== "boolean") toEnter = !enterStage;

@@ -41,6 +41,8 @@ export interface Config {
   t?: number;
   /** @internal requestAnimationFrame Id */
   r: number;
+  /** @internal arm the timeout or animation frame that a status is waiting on */
+  a?: (status: Status) => void;
 }
 
 export interface TransitionStateRef extends Config {
@@ -91,6 +93,11 @@ export const getEndStatus = (status: Status, unmountOnExit: boolean | undefined)
 
 export const getTimeout = (timeout: TransitionOptions['timeout']) =>
   typeof timeout === 'object' ? [timeout.enter, timeout.exit] : [timeout, timeout];
+
+export const cancel = (config: Config) => {
+  clearTimeout(config.t);
+  cancelAnimationFrame(config.r);
+};
 
 export const nextTick = (callback: () => void, config: Config) => {
   config.r = requestAnimationFrame(() => {

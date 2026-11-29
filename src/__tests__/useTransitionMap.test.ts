@@ -1,4 +1,5 @@
-import { renderHook, act, waitFor } from '@testing-library/react';
+import { Activity, createElement, useLayoutEffect, type ReactNode } from 'react';
+import { renderHook, act, waitFor, type RenderHookOptions } from '@testing-library/react';
 import { STATUS } from './testUtils';
 import type {
   TransitionMapResult,
@@ -59,7 +60,7 @@ class Result {
   }
 }
 
-const renderTransitionHook = (options: { initialProps?: TransitionMapOptions<number> } = {}) => {
+const renderTransitionHook = (options: RenderHookOptions<TransitionMapOptions<number>> = {}) => {
   const render = vi.fn();
   const { result, ...rest } = renderHook((props) => {
     render();
@@ -489,3 +490,87 @@ test('should only close all items when not allowing multiple', () => {
   expect(onChange).toHaveBeenCalledTimes(2);
   expect(render).toHaveBeenCalledTimes(5);
 });
+
+test.each([false, true])(
+  'should cancel pending transitions on unmount (preEnter: %s)',
+  (preEnter) => {
+    vi.useFakeTimers();
+    try {
+      const { result, unmount } = renderTransitionHook({
+        initialProps: { allowMultiple: true, preEnter, timeout: 100, onStateChange: onChange }
+      });
+      result.setItem(1);
+      result.setItem(2);
+      result.toggleAll();
+      onChange.mockClear();
+      unmount();
+
+      expect(vi.getTimerCount()).toBe(0);
+      vi.runAllTimers();
+      expect(onChange).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+);
+
+test('should arm a transition started in a layout effect only once', () => {
+  vi.useFakeTimers();
+  try {
+    const { unmount } = renderHook(() => {
+      const result = useTransitionMap<number>({ timeout: 100, onStateChange: onChange });
+      const { setItem, toggle } = result;
+      // Runs before the effect inside useTransitionMap
+      useLayoutEffect(() => {
+        setItem(1);
+        toggle(1, true);
+      }, [setItem, toggle]);
+
+      return result;
+    });
+    expect(vi.getTimerCount()).toBe(1);
+    onChange.mockClear();
+    unmount();
+
+    expect(vi.getTimerCount()).toBe(0);
+    vi.runAllTimers();
+    expect(onChange).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test.each([false, true])(
+  'should resume pending transitions when a hidden Activity is shown again (preEnter: %s)',
+  (preEnter) => {
+    vi.useFakeTimers();
+    try {
+      let mode: 'visible' | 'hidden' = 'visible';
+      const wrapper = ({ children }: { children: ReactNode }) =>
+        createElement(Activity, { mode, children });
+      const initialProps = {
+        allowMultiple: true,
+        preEnter,
+        timeout: 100,
+        onStateChange: onChange
+      };
+      const { result, rerender } = renderTransitionHook({ initialProps, wrapper });
+      result.setItem(1);
+      result.setItem(2);
+      result.toggleAll();
+
+      mode = 'hidden';
+      rerender(initialProps);
+      expect(vi.getTimerCount()).toBe(0);
+
+      mode = 'visible';
+      rerender(initialProps);
+      act(() => vi.runAllTimers());
+      expect(result.getStatus(1)).toBe(STATUS.entered);
+      expect(result.getStatus(2)).toBe(STATUS.entered);
+      expect(onChange).toHaveBeenCalledTimes(preEnter ? 6 : 4);
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+);

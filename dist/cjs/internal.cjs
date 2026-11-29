@@ -25,12 +25,17 @@ const getEndStatus = (status, unmountOnExit) => {
 	}
 };
 const getTimeout = (timeout) => typeof timeout === "object" ? [timeout.enter, timeout.exit] : [timeout, timeout];
+const cancel = (config) => {
+	clearTimeout(config.t);
+	cancelAnimationFrame(config.r);
+};
 const nextTick = (callback, config) => {
 	config.r = requestAnimationFrame(() => {
 		config.r = requestAnimationFrame(callback);
 	});
 };
 exports.STATUS = STATUS;
+exports.cancel = cancel;
 exports.getEndStatus = getEndStatus;
 exports.getState = getState;
 exports.getTimeout = getTimeout;
