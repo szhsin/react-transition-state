@@ -1,5 +1,5 @@
-import { cancel, getEndStatus, getState, getTimeout, nextTick, startOrEnd, useUnmount } from "./internal.mjs";
 import { useCallback, useState } from "react";
+import { cancel, getEndStatus, getState, getTimeout, nextTick, startOrEnd, useUnmount } from "./internal.mjs";
 // src/useTransitionState.ts
 const updateState = (status, setState, ref, onChange) => {
 	cancel(ref);
