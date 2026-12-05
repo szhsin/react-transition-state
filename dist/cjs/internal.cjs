@@ -1,4 +1,7 @@
 "use strict";
+const require_runtime = require("./_virtual/_rolldown/runtime.cjs");
+let react = require("react");
+react = require_runtime.__toESM(react);
 const STATUS = [
 	"preEnter",
 	"entering",
@@ -29,6 +32,14 @@ const cancel = (config) => {
 	clearTimeout(config.t);
 	cancelAnimationFrame(config.r);
 };
+/**
+* An effect which is only used for its cleanup, to cancel what is pending on unmount.
+* An insertion effect is cleaned up on unmount alone, whereas other effects are also cleaned up
+* by StrictMode and while hidden by Activity, where a pending transition has to carry on.
+* It was added in React 18; earlier versions have neither of those, so a plain effect does.
+* It is read from a copy of React, as bundlers reject a missing export on those versions.
+*/
+const useUnmount = { ...react }.useInsertionEffect || react.useEffect;
 const nextTick = (callback, config) => {
 	config.r = requestAnimationFrame(() => {
 		config.r = requestAnimationFrame(callback);
@@ -41,3 +52,4 @@ exports.getState = getState;
 exports.getTimeout = getTimeout;
 exports.nextTick = nextTick;
 exports.startOrEnd = startOrEnd;
+exports.useUnmount = useUnmount;

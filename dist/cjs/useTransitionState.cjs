@@ -16,11 +16,7 @@ const useTransitionState = ({ enter = true, exit = true, preEnter, preExit, time
 		r: 0
 	});
 	const [enterTimeout, exitTimeout] = require_internal.getTimeout(timeout);
-	(0, react.useEffect)(() => {
-		require_internal.cancel(ref);
-		ref.a?.(ref.s.$);
-		return () => require_internal.cancel(ref);
-	}, [ref]);
+	require_internal.useUnmount(() => () => require_internal.cancel(ref), [ref]);
 	const endTransition = (0, react.useCallback)(() => {
 		const status = require_internal.getEndStatus(ref.s.$, unmountOnExit);
 		if (status) updateState(status, setState, ref, onChange);
@@ -32,7 +28,8 @@ const useTransitionState = ({ enter = true, exit = true, preEnter, preExit, time
 	return [
 		state,
 		(0, react.useCallback)((toEnter) => {
-			const arm = (status) => {
+			const transitState = (status) => {
+				updateState(status, setState, ref, onChange);
 				switch (status) {
 					case 1:
 						if (enterTimeout >= 0) ref.t = setTimeout(endTransition, enterTimeout);
@@ -43,10 +40,6 @@ const useTransitionState = ({ enter = true, exit = true, preEnter, preExit, time
 					case 0:
 					case 3: require_internal.nextTick(() => transitState(status + 1), ref);
 				}
-			};
-			const transitState = (status) => {
-				updateState(status, setState, ref, onChange);
-				(ref.a = arm)(status);
 			};
 			const enterStage = ref.s.isEnter;
 			if (typeof toEnter !== "boolean") toEnter = !enterStage;

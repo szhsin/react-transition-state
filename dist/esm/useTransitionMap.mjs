@@ -1,5 +1,5 @@
-import { cancel, getEndStatus, getState, getTimeout, nextTick, startOrEnd } from "./internal.mjs";
-import { useCallback, useEffect, useState } from "react";
+import { cancel, getEndStatus, getState, getTimeout, nextTick, startOrEnd, useUnmount } from "./internal.mjs";
+import { useCallback, useState } from "react";
 // src/useTransitionMap.ts
 const updateState = (key, status, setStateMap, ref, config, onChange) => {
 	if (config) cancel(config);
@@ -20,13 +20,7 @@ const useTransitionMap = ({ allowMultiple, enter = true, exit = true, preEnter, 
 		c: /* @__PURE__ */ new Map()
 	});
 	const [enterTimeout, exitTimeout] = getTimeout(timeout);
-	useEffect(() => {
-		ref.c.forEach((config, key) => {
-			cancel(config);
-			config.a?.(ref.m.get(key).$);
-		});
-		return () => ref.c.forEach(cancel);
-	}, [ref]);
+	useUnmount(() => () => ref.c.forEach(cancel), [ref]);
 	const setItem = useCallback((key, options) => {
 		const { initialEntered: _initialEntered = initialEntered } = options || {};
 		const status = _initialEntered ? 2 : startOrEnd(mountOnEnter);
@@ -68,7 +62,8 @@ const useTransitionMap = ({ allowMultiple, enter = true, exit = true, preEnter, 
 			return;
 		}
 		const config = ref.c.get(key);
-		const arm = (status) => {
+		const transitState = (status) => {
+			updateState(key, status, setStateMap, ref, config, onChange);
 			switch (status) {
 				case 1:
 					if (enterTimeout >= 0) config.t = setTimeout(() => endTransition(key), enterTimeout);
@@ -79,10 +74,6 @@ const useTransitionMap = ({ allowMultiple, enter = true, exit = true, preEnter, 
 				case 0:
 				case 3: nextTick(() => transitState(status + 1), config);
 			}
-		};
-		const transitState = (status) => {
-			updateState(key, status, setStateMap, ref, config, onChange);
-			(config.a = arm)(status);
 		};
 		const enterStage = state.isEnter;
 		if (typeof toEnter !== "boolean") toEnter = !enterStage;

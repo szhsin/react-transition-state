@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback } from 'react';
 import type { TransitionMapOptions, TransitionItemOptions, TransitionMapResult } from './types';
 import type { Status, State, TransitionMapRef, Config } from './internal';
 import {
@@ -13,6 +13,7 @@ import {
   getTimeout,
   nextTick,
   cancel,
+  useUnmount,
   type SetTimeout
 } from './internal';
 
@@ -49,16 +50,7 @@ const useTransitionMap = <TKey>({
   const [ref] = useState<TransitionMapRef<TKey>>({ m: stateMap, c: new Map() });
   const [enterTimeout, exitTimeout] = getTimeout(timeout);
 
-  useEffect(() => {
-    // Cleanup also runs without a real unmount (StrictMode, Activity), so setup re-arms
-    // what each item's current status is waiting on. It cancels first because toggle may
-    // have already armed it before this effect ran.
-    ref.c.forEach((config, key) => {
-      cancel(config);
-      config.a?.(ref.m.get(key)!.$);
-    });
-    return () => ref.c.forEach(cancel);
-  }, [ref]);
+  useUnmount(() => () => ref.c.forEach(cancel), [ref]);
 
   const setItem = useCallback(
     (key: TKey, options?: TransitionItemOptions) => {
@@ -115,7 +107,9 @@ const useTransitionMap = <TKey>({
 
       const config = ref.c.get(key)!;
 
-      const arm = (status: Status) => {
+      const transitState = (status: Status) => {
+        updateState(key, status, setStateMap, ref, config, onChange);
+
         switch (status) {
           case ENTERING:
             if (enterTimeout! >= 0)
@@ -132,11 +126,6 @@ const useTransitionMap = <TKey>({
             nextTick(() => transitState((status + 1) as Status), config);
             break;
         }
-      };
-
-      const transitState = (status: Status) => {
-        updateState(key, status, setStateMap, ref, config, onChange);
-        (config.a = arm)(status);
       };
 
       const enterStage = state.isEnter;

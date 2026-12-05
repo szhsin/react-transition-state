@@ -21,13 +21,7 @@ const useTransitionMap = ({ allowMultiple, enter = true, exit = true, preEnter, 
 		c: /* @__PURE__ */ new Map()
 	});
 	const [enterTimeout, exitTimeout] = require_internal.getTimeout(timeout);
-	(0, react.useEffect)(() => {
-		ref.c.forEach((config, key) => {
-			require_internal.cancel(config);
-			config.a?.(ref.m.get(key).$);
-		});
-		return () => ref.c.forEach(require_internal.cancel);
-	}, [ref]);
+	require_internal.useUnmount(() => () => ref.c.forEach(require_internal.cancel), [ref]);
 	const setItem = (0, react.useCallback)((key, options) => {
 		const { initialEntered: _initialEntered = initialEntered } = options || {};
 		const status = _initialEntered ? 2 : require_internal.startOrEnd(mountOnEnter);
@@ -69,7 +63,8 @@ const useTransitionMap = ({ allowMultiple, enter = true, exit = true, preEnter, 
 			return;
 		}
 		const config = ref.c.get(key);
-		const arm = (status) => {
+		const transitState = (status) => {
+			updateState(key, status, setStateMap, ref, config, onChange);
 			switch (status) {
 				case 1:
 					if (enterTimeout >= 0) config.t = setTimeout(() => endTransition(key), enterTimeout);
@@ -80,10 +75,6 @@ const useTransitionMap = ({ allowMultiple, enter = true, exit = true, preEnter, 
 				case 0:
 				case 3: require_internal.nextTick(() => transitState(status + 1), config);
 			}
-		};
-		const transitState = (status) => {
-			updateState(key, status, setStateMap, ref, config, onChange);
-			(config.a = arm)(status);
 		};
 		const enterStage = state.isEnter;
 		if (typeof toEnter !== "boolean") toEnter = !enterStage;

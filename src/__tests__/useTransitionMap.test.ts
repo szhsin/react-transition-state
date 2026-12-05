@@ -1,4 +1,4 @@
-import { Activity, createElement, useLayoutEffect, type ReactNode } from 'react';
+import { Activity, createElement, type ReactNode } from 'react';
 import { renderHook, act, waitFor, type RenderHookOptions } from '@testing-library/react';
 import { STATUS } from './testUtils';
 import type {
@@ -442,9 +442,23 @@ test('should only close all items when not allowing multiple', () => {
   expect(render).toHaveBeenCalledTimes(5);
 });
 
-describe('pending transitions', () => {
-  type Hook = ReturnType<typeof renderTransitionHook>;
+// Renders the hook inside an Activity which can be hidden and shown again
+const renderInActivity = (initialProps: TransitionMapOptions<number>) => {
+  let mode: 'visible' | 'hidden' = 'visible';
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(Activity, { mode, children });
+  const hook = renderTransitionHook({ initialProps, wrapper });
 
+  return {
+    ...hook,
+    setMode: (newMode: typeof mode) => {
+      mode = newMode;
+      hook.rerender(initialProps);
+    }
+  };
+};
+
+describe('pending transition', () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -453,63 +467,96 @@ describe('pending transitions', () => {
     vi.useRealTimers();
   });
 
-  // An item is waiting on an animation frame with preEnter, and on a timeout without it
-  describe.each([false, true])('preEnter: %s', (preEnter) => {
-    const initialProps = { allowMultiple: true, preEnter, timeout: 100, onStateChange: onChange };
+  // It is waiting on an animation frame in a pre-state, and on a timeout otherwise
+  describe.each([
+    { initialEntered: false, pre: false },
+    { initialEntered: false, pre: true },
+    { initialEntered: true, pre: false },
+    { initialEntered: true, pre: true }
+  ])('initialEntered: $initialEntered, pre-state: $pre', ({ initialEntered, pre }) => {
+    const initialProps = {
+      allowMultiple: true,
+      initialEntered,
+      preEnter: pre,
+      preExit: pre,
+      timeout: 100,
+      onStateChange: onChange
+    };
+    const start = initialEntered ? STATUS.entered : STATUS.exited;
+    const end = initialEntered ? STATUS.exited : STATUS.entered;
 
-    test.each<{ by: string; cancel: (hook: Hook) => void }>([
-      { by: 'deleting the item', cancel: ({ result }) => result.deleteItem(1) },
-      { by: 'resetting the item', cancel: ({ result }) => result.setItem(1) },
-      { by: 'unmounting', cancel: ({ unmount }) => unmount() }
-    ])('are cancelled by $by', ({ cancel }) => {
-      const hook = renderTransitionHook({ initialProps });
-      hook.result.setItem(1);
-      hook.result.toggle();
+    test('is cancelled by deleting the item', () => {
+      const { result } = renderTransitionHook({ initialProps });
+      result.setItem(1);
+      result.toggle();
       onChange.mockClear();
-      cancel(hook);
+      result.deleteItem(1);
+
+      expect(vi.getTimerCount()).toBe(0);
+      act(() => vi.runAllTimers());
+      expect(result.stateMap.has(1)).toBe(false);
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    test('is cancelled by resetting the item', () => {
+      const { result } = renderTransitionHook({ initialProps });
+      result.setItem(1);
+      result.toggle();
+      onChange.mockClear();
+      result.setItem(1);
+
+      expect(vi.getTimerCount()).toBe(0);
+      act(() => vi.runAllTimers());
+      expect(result.getStatus()).toBe(start);
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    test('is cancelled by unmounting', () => {
+      const { result, unmount } = renderTransitionHook({ initialProps });
+      result.setItem(1);
+      result.setItem(2);
+      result.toggleAll();
+      onChange.mockClear();
+      unmount();
 
       expect(vi.getTimerCount()).toBe(0);
       act(() => vi.runAllTimers());
       expect(onChange).not.toHaveBeenCalled();
     });
 
-    test('resume when a hidden Activity is shown again', () => {
-      let mode: 'visible' | 'hidden' = 'visible';
-      const wrapper = ({ children }: { children: ReactNode }) =>
-        createElement(Activity, { mode, children });
-      const { result, rerender } = renderTransitionHook({ initialProps, wrapper });
+    // Hiding an Activity cleans up effects too, without unmounting
+    test('carries on while an Activity is hidden', () => {
+      const { result, setMode } = renderInActivity(initialProps);
       result.setItem(1);
       result.setItem(2);
       result.toggleAll();
 
-      mode = 'hidden';
-      rerender(initialProps);
-      expect(vi.getTimerCount()).toBe(0);
-
-      mode = 'visible';
-      rerender(initialProps);
+      setMode('hidden');
+      expect(vi.getTimerCount()).toBe(2);
       act(() => vi.runAllTimers());
-      expect(result.getStatus(1)).toBe(STATUS.entered);
-      expect(result.getStatus(2)).toBe(STATUS.entered);
-      expect(onChange).toHaveBeenCalledTimes(preEnter ? 6 : 4);
+      expect(onChange).toHaveBeenCalledWith(getOnChangeParams(end, 1));
+      expect(onChange).toHaveBeenCalledWith(getOnChangeParams(end, 2));
+      expect(onChange).toHaveBeenCalledTimes(pre ? 6 : 4);
+
+      // React renders the hidden content again once it is shown
+      setMode('visible');
+      expect(result.getStatus(1)).toBe(end);
+      expect(result.getStatus(2)).toBe(end);
+      expect(onChange).toHaveBeenCalledTimes(pre ? 6 : 4);
     });
-  });
 
-  test('are armed only once when started in a layout effect', () => {
-    const { unmount } = renderHook(() => {
-      const result = useTransitionMap<number>({ timeout: 100 });
-      const { setItem, toggle } = result;
-      // Runs before the effect inside useTransitionMap
-      useLayoutEffect(() => {
-        setItem(1);
-        toggle(1, true);
-      }, [setItem, toggle]);
+    test('is cancelled by unmounting a hidden Activity', () => {
+      const { result, setMode, unmount } = renderInActivity(initialProps);
+      result.setItem(1);
+      result.setItem(2);
+      result.toggleAll();
+      setMode('hidden');
+      onChange.mockClear();
+      unmount();
 
-      return result;
+      expect(vi.getTimerCount()).toBe(0);
+      act(() => vi.runAllTimers());
+      expect(onChange).not.toHaveBeenCalled();
     });
-    expect(vi.getTimerCount()).toBe(1);
-
-    unmount();
-    expect(vi.getTimerCount()).toBe(0);
   });
 });
