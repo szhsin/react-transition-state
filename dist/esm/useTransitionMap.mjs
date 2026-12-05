@@ -1,5 +1,5 @@
-import { cancel, getEndStatus, getState, getTimeout, nextTick, startOrEnd, useUnmount } from "./internal.mjs";
 import { useCallback, useState } from "react";
+import { cancel, getEndStatus, getState, getTimeout, nextTick, startOrEnd, useUnmount } from "./internal.mjs";
 // src/useTransitionMap.ts
 const updateState = (key, status, setStateMap, ref, config, onChange) => {
 	if (config) cancel(config);
