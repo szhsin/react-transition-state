@@ -9,6 +9,7 @@
  * Single-character property names are used intentionally
  * to MINIMIZE bundle size and reduce internal overhead.
  */
+import * as React from 'react';
 import type { TransitionOptions, TransitionState } from './types';
 export declare const PRE_ENTER = 0;
 export declare const ENTERING = 1;
@@ -46,4 +47,13 @@ export declare const getState: (status: Status) => State;
 export declare const startOrEnd: (unmounted: boolean | undefined) => 5 | 6;
 export declare const getEndStatus: (status: Status, unmountOnExit: boolean | undefined) => 2 | 5 | 6 | undefined;
 export declare const getTimeout: (timeout: TransitionOptions["timeout"]) => (number | undefined)[];
+export declare const cancel: (config: Config) => void;
+/**
+ * An effect which is only used for its cleanup, to cancel what is pending on unmount.
+ * An insertion effect is cleaned up on unmount alone, whereas other effects are also cleaned up
+ * by StrictMode and while hidden by Activity, where a pending transition has to carry on.
+ * It was added in React 18; earlier versions have neither of those, so a plain effect does.
+ * It is read from a copy of React, as bundlers reject a missing export on those versions.
+ */
+export declare const useUnmount: typeof React.useInsertionEffect;
 export declare const nextTick: (callback: () => void, config: Config) => void;

@@ -10,6 +10,7 @@
  * to MINIMIZE bundle size and reduce internal overhead.
  */
 
+import * as React from 'react';
 import type { TransitionOptions, TransitionState } from './types';
 
 export const PRE_ENTER = 0;
@@ -91,6 +92,20 @@ export const getEndStatus = (status: Status, unmountOnExit: boolean | undefined)
 
 export const getTimeout = (timeout: TransitionOptions['timeout']) =>
   typeof timeout === 'object' ? [timeout.enter, timeout.exit] : [timeout, timeout];
+
+export const cancel = (config: Config) => {
+  clearTimeout(config.t);
+  cancelAnimationFrame(config.r);
+};
+
+/**
+ * An effect which is only used for its cleanup, to cancel what is pending on unmount.
+ * An insertion effect is cleaned up on unmount alone, whereas other effects are also cleaned up
+ * by StrictMode and while hidden by Activity, where a pending transition has to carry on.
+ * It was added in React 18; earlier versions have neither of those, so a plain effect does.
+ * It is read from a copy of React, as bundlers reject a missing export on those versions.
+ */
+export const useUnmount = { ...React }.useInsertionEffect || React.useEffect;
 
 export const nextTick = (callback: () => void, config: Config) => {
   config.r = requestAnimationFrame(() => {

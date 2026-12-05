@@ -1,5 +1,7 @@
+import { useInsertionEffect } from 'react';
 import {
   getState,
+  useUnmount,
   PRE_ENTER,
   ENTERING,
   ENTERED,
@@ -8,6 +10,10 @@ import {
   EXITED,
   UNMOUNTED
 } from '../internal';
+
+test('useUnmount', () => {
+  expect(useUnmount).toBe(useInsertionEffect);
+});
 
 test('getState', () => {
   expect(getState(PRE_ENTER)).toEqual(

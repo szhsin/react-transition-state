@@ -12,6 +12,8 @@ import {
   getEndStatus,
   getTimeout,
   nextTick,
+  cancel,
+  useUnmount,
   type SetTimeout
 } from './internal';
 
@@ -23,10 +25,7 @@ const updateState = <TKey>(
   config?: Config,
   onChange?: TransitionMapOptions<TKey>['onStateChange']
 ) => {
-  if (config) {
-    clearTimeout(config.t);
-    cancelAnimationFrame(config.r);
-  }
+  if (config) cancel(config);
   const state = getState(status);
   const stateMap = new Map(ref.m);
   stateMap.set(key, state);
@@ -51,6 +50,8 @@ const useTransitionMap = <TKey>({
   const [ref] = useState<TransitionMapRef<TKey>>({ m: stateMap, c: new Map() });
   const [enterTimeout, exitTimeout] = getTimeout(timeout);
 
+  useUnmount(() => () => ref.c.forEach(cancel), [ref]);
+
   const setItem = useCallback(
     (key: TKey, options?: TransitionItemOptions) => {
       const { initialEntered: _initialEntered = initialEntered } = options || {};
@@ -65,9 +66,7 @@ const useTransitionMap = <TKey>({
     (key: TKey) => {
       const newStateMap = new Map(ref.m);
       if (newStateMap.delete(key)) {
-        const config = ref.c.get(key)!;
-        clearTimeout(config.t);
-        cancelAnimationFrame(config.r);
+        cancel(ref.c.get(key)!);
         setStateMap(newStateMap);
         ref.m = newStateMap;
         ref.c.delete(key);

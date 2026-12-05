@@ -3,8 +3,7 @@ const require_internal = require("./internal.cjs");
 let react = require("react");
 // src/useTransitionState.ts
 const updateState = (status, setState, ref, onChange) => {
-	clearTimeout(ref.t);
-	cancelAnimationFrame(ref.r);
+	require_internal.cancel(ref);
 	const state = require_internal.getState(status);
 	setState(state);
 	ref.s = state;
@@ -17,6 +16,7 @@ const useTransitionState = ({ enter = true, exit = true, preEnter, preExit, time
 		r: 0
 	});
 	const [enterTimeout, exitTimeout] = require_internal.getTimeout(timeout);
+	require_internal.useUnmount(() => () => require_internal.cancel(ref), [ref]);
 	const endTransition = (0, react.useCallback)(() => {
 		const status = require_internal.getEndStatus(ref.s.$, unmountOnExit);
 		if (status) updateState(status, setState, ref, onChange);

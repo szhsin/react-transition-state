@@ -1,11 +1,8 @@
-import { getEndStatus, getState, getTimeout, nextTick, startOrEnd } from "./internal.mjs";
+import { cancel, getEndStatus, getState, getTimeout, nextTick, startOrEnd, useUnmount } from "./internal.mjs";
 import { useCallback, useState } from "react";
 // src/useTransitionMap.ts
 const updateState = (key, status, setStateMap, ref, config, onChange) => {
-	if (config) {
-		clearTimeout(config.t);
-		cancelAnimationFrame(config.r);
-	}
+	if (config) cancel(config);
 	const state = getState(status);
 	const stateMap = new Map(ref.m);
 	stateMap.set(key, state);
@@ -23,6 +20,7 @@ const useTransitionMap = ({ allowMultiple, enter = true, exit = true, preEnter, 
 		c: /* @__PURE__ */ new Map()
 	});
 	const [enterTimeout, exitTimeout] = getTimeout(timeout);
+	useUnmount(() => () => ref.c.forEach(cancel), [ref]);
 	const setItem = useCallback((key, options) => {
 		const { initialEntered: _initialEntered = initialEntered } = options || {};
 		const status = _initialEntered ? 2 : startOrEnd(mountOnEnter);
@@ -36,9 +34,7 @@ const useTransitionMap = ({ allowMultiple, enter = true, exit = true, preEnter, 
 	const deleteItem = useCallback((key) => {
 		const newStateMap = new Map(ref.m);
 		if (newStateMap.delete(key)) {
-			const config = ref.c.get(key);
-			clearTimeout(config.t);
-			cancelAnimationFrame(config.r);
+			cancel(ref.c.get(key));
 			setStateMap(newStateMap);
 			ref.m = newStateMap;
 			ref.c.delete(key);

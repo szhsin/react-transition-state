@@ -1,4 +1,5 @@
-import { renderHook, act, waitFor } from '@testing-library/react';
+import { Activity, StrictMode, createElement, useEffect, type ReactNode } from 'react';
+import { renderHook, act, waitFor, type RenderHookOptions } from '@testing-library/react';
 import { STATUS } from './testUtils';
 import type { TransitionResult, TransitionOptions, TransitionStatus, TransitionState } from '../';
 import { useTransitionState } from '../';
@@ -43,7 +44,7 @@ class Result {
   }
 }
 
-const renderTransitionHook = (options: { initialProps?: TransitionOptions } = {}) => {
+const renderTransitionHook = (options: RenderHookOptions<TransitionOptions> = {}) => {
   const render = vi.fn();
   const { result, ...rest } = renderHook((props) => {
     render();
@@ -306,4 +307,107 @@ test('returned functions have stable identity across re-renders', () => {
 
   expect(result.toggleFn).toBe(prevToggle);
   expect(result.endTransitionFn).toBe(prevEndTransition);
+});
+
+const useToggleOnMount = (options: TransitionOptions) => {
+  const result = useTransitionState(options);
+  const toggle = result[1];
+  const toEnter = !options.initialEntered;
+  useEffect(() => {
+    toggle(toEnter);
+  }, [toggle, toEnter]);
+
+  return result;
+};
+
+// Renders the hook inside an Activity which can be hidden and shown again
+const renderInActivity = (initialProps: TransitionOptions) => {
+  let mode: 'visible' | 'hidden' = 'visible';
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(Activity, { mode, children });
+  const hook = renderTransitionHook({ initialProps, wrapper });
+
+  return {
+    ...hook,
+    setMode: (newMode: typeof mode) => {
+      mode = newMode;
+      hook.rerender(initialProps);
+    }
+  };
+};
+
+describe('pending transition', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // It is waiting on an animation frame in a pre-state, and on a timeout otherwise
+  describe.each([
+    { initialEntered: false, pre: false },
+    { initialEntered: false, pre: true },
+    { initialEntered: true, pre: false },
+    { initialEntered: true, pre: true }
+  ])('initialEntered: $initialEntered, pre-state: $pre', ({ initialEntered, pre }) => {
+    const initialProps = {
+      initialEntered,
+      preEnter: pre,
+      preExit: pre,
+      timeout: 100,
+      onStateChange: onChange
+    };
+    const end = initialEntered ? STATUS.exited : STATUS.entered;
+
+    test('is cancelled by unmounting', () => {
+      const { result, unmount } = renderTransitionHook({ initialProps });
+      result.toggle();
+      onChange.mockClear();
+      unmount();
+
+      expect(vi.getTimerCount()).toBe(0);
+      act(() => vi.runAllTimers());
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    // StrictMode cleans up and re-runs effects on mount, which must not cancel anything
+    test('finishes in StrictMode when started on mount', () => {
+      const { result } = renderHook(useToggleOnMount, { initialProps, wrapper: StrictMode });
+
+      act(() => vi.runAllTimers());
+      expect(result.current[0].status).toBe(end);
+      expect(onChange).toHaveBeenCalledTimes(pre ? 3 : 2);
+    });
+
+    // Hiding an Activity cleans up effects too, without unmounting
+    test('carries on while an Activity is hidden', () => {
+      const { result, setMode } = renderInActivity(initialProps);
+      result.toggle();
+
+      setMode('hidden');
+      expect(vi.getTimerCount()).toBe(1);
+      act(() => vi.runAllTimers());
+      expect(onChange).toHaveBeenLastCalledWith(getOnChangeParams(end));
+      expect(onChange).toHaveBeenCalledTimes(pre ? 3 : 2);
+
+      // React renders the hidden content again once it is shown
+      setMode('visible');
+      expect(result.state).toBe(end);
+      expect(onChange).toHaveBeenCalledTimes(pre ? 3 : 2);
+    });
+
+    test('is cancelled by unmounting a hidden Activity', () => {
+      const { result, setMode, unmount } = renderInActivity(initialProps);
+      result.toggle();
+      setMode('hidden');
+      onChange.mockClear();
+      unmount();
+
+      expect(vi.getTimerCount()).toBe(0);
+      act(() => vi.runAllTimers());
+      expect(onChange).not.toHaveBeenCalled();
+    });
+  });
 });

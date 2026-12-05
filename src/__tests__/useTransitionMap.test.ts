@@ -1,4 +1,5 @@
-import { renderHook, act, waitFor } from '@testing-library/react';
+import { Activity, createElement, type ReactNode } from 'react';
+import { renderHook, act, waitFor, type RenderHookOptions } from '@testing-library/react';
 import { STATUS } from './testUtils';
 import type {
   TransitionMapResult,
@@ -59,7 +60,7 @@ class Result {
   }
 }
 
-const renderTransitionHook = (options: { initialProps?: TransitionMapOptions<number> } = {}) => {
+const renderTransitionHook = (options: RenderHookOptions<TransitionMapOptions<number>> = {}) => {
   const render = vi.fn();
   const { result, ...rest } = renderHook((props) => {
     render();
@@ -75,55 +76,6 @@ const getOnChangeParams = (status: TransitionStatus, key = 1) => ({
 });
 
 const onChange = vi.fn();
-
-test.each([false, true])(
-  'deleted items stay deleted during pre-transition (initialEntered: %s)',
-  (initialEntered) => {
-    vi.useFakeTimers();
-    try {
-      const { result } = renderTransitionHook({
-        initialProps: {
-          initialEntered,
-          preEnter: true,
-          preExit: true,
-          timeout: 100,
-          onStateChange: onChange
-        }
-      });
-      result.setItem(1);
-      result.toggle();
-      onChange.mockClear();
-      result.deleteItem(1);
-
-      act(() => vi.runAllTimers());
-
-      expect(result.stateMap.has(1)).toBe(false);
-      expect(onChange).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
-  }
-);
-
-test('replacing an item cancels its previous pre-transition', () => {
-  vi.useFakeTimers();
-  try {
-    const { result } = renderTransitionHook({
-      initialProps: { preEnter: true, timeout: 100, onStateChange: onChange }
-    });
-    result.setItem(1);
-    result.toggle();
-    result.setItem(1);
-    onChange.mockClear();
-
-    act(() => vi.runAllTimers());
-
-    expect(result.getStatus()).toBe(STATUS.exited);
-    expect(onChange).not.toHaveBeenCalled();
-  } finally {
-    vi.useRealTimers();
-  }
-});
 
 test('should toggle state', () => {
   const { result, render } = renderTransitionHook({ initialProps: { onStateChange: onChange } });
@@ -488,4 +440,123 @@ test('should only close all items when not allowing multiple', () => {
   expect(onChange).toHaveBeenNthCalledWith(2, getOnChangeParams(STATUS.exited, 3));
   expect(onChange).toHaveBeenCalledTimes(2);
   expect(render).toHaveBeenCalledTimes(5);
+});
+
+// Renders the hook inside an Activity which can be hidden and shown again
+const renderInActivity = (initialProps: TransitionMapOptions<number>) => {
+  let mode: 'visible' | 'hidden' = 'visible';
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(Activity, { mode, children });
+  const hook = renderTransitionHook({ initialProps, wrapper });
+
+  return {
+    ...hook,
+    setMode: (newMode: typeof mode) => {
+      mode = newMode;
+      hook.rerender(initialProps);
+    }
+  };
+};
+
+describe('pending transition', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // It is waiting on an animation frame in a pre-state, and on a timeout otherwise
+  describe.each([
+    { initialEntered: false, pre: false },
+    { initialEntered: false, pre: true },
+    { initialEntered: true, pre: false },
+    { initialEntered: true, pre: true }
+  ])('initialEntered: $initialEntered, pre-state: $pre', ({ initialEntered, pre }) => {
+    const initialProps = {
+      allowMultiple: true,
+      initialEntered,
+      preEnter: pre,
+      preExit: pre,
+      timeout: 100,
+      onStateChange: onChange
+    };
+    const start = initialEntered ? STATUS.entered : STATUS.exited;
+    const end = initialEntered ? STATUS.exited : STATUS.entered;
+
+    test('is cancelled by deleting the item', () => {
+      const { result } = renderTransitionHook({ initialProps });
+      result.setItem(1);
+      result.toggle();
+      onChange.mockClear();
+      result.deleteItem(1);
+
+      expect(vi.getTimerCount()).toBe(0);
+      act(() => vi.runAllTimers());
+      expect(result.stateMap.has(1)).toBe(false);
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    test('is cancelled by resetting the item', () => {
+      const { result } = renderTransitionHook({ initialProps });
+      result.setItem(1);
+      result.toggle();
+      onChange.mockClear();
+      result.setItem(1);
+
+      expect(vi.getTimerCount()).toBe(0);
+      act(() => vi.runAllTimers());
+      expect(result.getStatus()).toBe(start);
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    test('is cancelled by unmounting', () => {
+      const { result, unmount } = renderTransitionHook({ initialProps });
+      result.setItem(1);
+      result.setItem(2);
+      result.toggleAll();
+      onChange.mockClear();
+      unmount();
+
+      expect(vi.getTimerCount()).toBe(0);
+      act(() => vi.runAllTimers());
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    // Hiding an Activity cleans up effects too, without unmounting
+    test('carries on while an Activity is hidden', () => {
+      const { result, setMode } = renderInActivity(initialProps);
+      result.setItem(1);
+      result.setItem(2);
+      result.toggleAll();
+
+      setMode('hidden');
+      expect(vi.getTimerCount()).toBe(2);
+      act(() => vi.runAllTimers());
+      expect(onChange).toHaveBeenCalledWith(getOnChangeParams(end, 1));
+      expect(onChange).toHaveBeenCalledWith(getOnChangeParams(end, 2));
+      expect(onChange).toHaveBeenCalledTimes(pre ? 6 : 4);
+
+      // React renders the hidden content again once it is shown
+      setMode('visible');
+      expect(result.getStatus(1)).toBe(end);
+      expect(result.getStatus(2)).toBe(end);
+      expect(onChange).toHaveBeenCalledTimes(pre ? 6 : 4);
+    });
+
+    test('is cancelled by unmounting a hidden Activity', () => {
+      const { result, setMode, unmount } = renderInActivity(initialProps);
+      result.setItem(1);
+      result.setItem(2);
+      result.toggleAll();
+      setMode('hidden');
+      onChange.mockClear();
+      unmount();
+
+      expect(vi.getTimerCount()).toBe(0);
+      act(() => vi.runAllTimers());
+      expect(onChange).not.toHaveBeenCalled();
+    });
+  });
 });

@@ -1,9 +1,8 @@
-import { getEndStatus, getState, getTimeout, nextTick, startOrEnd } from "./internal.mjs";
+import { cancel, getEndStatus, getState, getTimeout, nextTick, startOrEnd, useUnmount } from "./internal.mjs";
 import { useCallback, useState } from "react";
 // src/useTransitionState.ts
 const updateState = (status, setState, ref, onChange) => {
-	clearTimeout(ref.t);
-	cancelAnimationFrame(ref.r);
+	cancel(ref);
 	const state = getState(status);
 	setState(state);
 	ref.s = state;
@@ -16,6 +15,7 @@ const useTransitionState = ({ enter = true, exit = true, preEnter, preExit, time
 		r: 0
 	});
 	const [enterTimeout, exitTimeout] = getTimeout(timeout);
+	useUnmount(() => () => cancel(ref), [ref]);
 	const endTransition = useCallback(() => {
 		const status = getEndStatus(ref.s.$, unmountOnExit);
 		if (status) updateState(status, setState, ref, onChange);

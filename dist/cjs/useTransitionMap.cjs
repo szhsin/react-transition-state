@@ -3,10 +3,7 @@ const require_internal = require("./internal.cjs");
 let react = require("react");
 // src/useTransitionMap.ts
 const updateState = (key, status, setStateMap, ref, config, onChange) => {
-	if (config) {
-		clearTimeout(config.t);
-		cancelAnimationFrame(config.r);
-	}
+	if (config) require_internal.cancel(config);
 	const state = require_internal.getState(status);
 	const stateMap = new Map(ref.m);
 	stateMap.set(key, state);
@@ -24,6 +21,7 @@ const useTransitionMap = ({ allowMultiple, enter = true, exit = true, preEnter, 
 		c: /* @__PURE__ */ new Map()
 	});
 	const [enterTimeout, exitTimeout] = require_internal.getTimeout(timeout);
+	require_internal.useUnmount(() => () => ref.c.forEach(require_internal.cancel), [ref]);
 	const setItem = (0, react.useCallback)((key, options) => {
 		const { initialEntered: _initialEntered = initialEntered } = options || {};
 		const status = _initialEntered ? 2 : require_internal.startOrEnd(mountOnEnter);
@@ -37,9 +35,7 @@ const useTransitionMap = ({ allowMultiple, enter = true, exit = true, preEnter, 
 	const deleteItem = (0, react.useCallback)((key) => {
 		const newStateMap = new Map(ref.m);
 		if (newStateMap.delete(key)) {
-			const config = ref.c.get(key);
-			clearTimeout(config.t);
-			cancelAnimationFrame(config.r);
+			require_internal.cancel(ref.c.get(key));
 			setStateMap(newStateMap);
 			ref.m = newStateMap;
 			ref.c.delete(key);

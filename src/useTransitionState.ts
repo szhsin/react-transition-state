@@ -12,6 +12,8 @@ import {
   getEndStatus,
   getTimeout,
   nextTick,
+  cancel,
+  useUnmount,
   type SetTimeout
 } from './internal';
 
@@ -21,8 +23,7 @@ const updateState = (
   ref: TransitionStateRef,
   onChange: TransitionOptions['onStateChange']
 ) => {
-  clearTimeout(ref.t);
-  cancelAnimationFrame(ref.r);
+  cancel(ref);
   const state = getState(status);
   setState(state);
   ref.s = state;
@@ -45,6 +46,8 @@ export const useTransitionState = ({
   );
   const [ref] = useState<TransitionStateRef>({ s: state, r: 0 });
   const [enterTimeout, exitTimeout] = getTimeout(timeout);
+
+  useUnmount(() => () => cancel(ref), [ref]);
 
   const endTransition = useCallback(() => {
     const status = getEndStatus(ref.s.$, unmountOnExit);
