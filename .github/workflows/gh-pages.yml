@@ -44,11 +44,9 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            website/package-lock.json
+          node-version: '26'
+          # Workflows that run new, unreviewed packages can write to the cache.
+          package-manager-cache: false
 
       - name: Install root dependencies
         working-directory: .
